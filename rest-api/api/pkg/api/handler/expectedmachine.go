@@ -207,6 +207,9 @@ func (cemh CreateExpectedMachineHandler) Handle(c echo.Context) error {
 				TrayIdx:                  apiRequest.TrayIdx,
 				HostID:                   apiRequest.HostID,
 				IsDpfEnabled:             apiRequest.IsDpfEnabled,
+				DpuPolicy:                apiRequest.DpuPolicy,
+				BmcRetainCredentials:     apiRequest.BmcRetainCredentials,
+				HostNics:                 model.ExpectedHostNicsToDB(apiRequest.HostNics),
 				Labels:                   apiRequest.Labels,
 				HostLifecycleProfile:     apiRequest.HostLifecycleProfile.ToDBModel(),
 				CreatedBy:                dbUser.ID,
@@ -721,6 +724,9 @@ func (uemh UpdateExpectedMachineHandler) Handle(c echo.Context) error {
 				HostID:                   apiRequest.HostID,
 				Labels:                   apiRequest.Labels,
 				IsDpfEnabled:             apiRequest.IsDpfEnabled,
+				DpuPolicy:                apiRequest.DpuPolicy,
+				BmcRetainCredentials:     apiRequest.BmcRetainCredentials,
+				HostNics:                 model.ExpectedHostNicsToDBPtr(apiRequest.HostNics),
 				HostLifecycleProfile:     apiRequest.HostLifecycleProfile.ToDBModelPtr(),
 			},
 		)
@@ -748,6 +754,9 @@ func (uemh UpdateExpectedMachineHandler) Handle(c echo.Context) error {
 		// address. Core needs the request value instead: nil preserves its
 		// current HostBmc configuration, while an empty string clears it.
 		updateExpectedMachineRequest.BmcIpAddress = apiRequest.BmcIpAddress
+		if model.ExpectedMachineReplaceHostNics(apiRequest.HostNics, apiRequest.ReplaceHostNics) {
+			updateExpectedMachineRequest.ReplaceHostNics = true
+		}
 
 		logger.Info().Msg("triggering ExpectedMachine update workflow")
 
@@ -1148,6 +1157,9 @@ func (cemh CreateExpectedMachinesHandler) Handle(c echo.Context) error {
 			HostID:                   machineReq.HostID,
 			Labels:                   machineReq.Labels,
 			IsDpfEnabled:             machineReq.IsDpfEnabled,
+			DpuPolicy:                machineReq.DpuPolicy,
+			BmcRetainCredentials:     machineReq.BmcRetainCredentials,
+			HostNics:                 model.ExpectedHostNicsToDB(machineReq.HostNics),
 			HostLifecycleProfile:     machineReq.HostLifecycleProfile.ToDBModel(),
 			CreatedBy:                dbUser.ID,
 		})
@@ -1275,6 +1287,10 @@ type expectedMachineUpdateFieldSet struct {
 	trayIdx                  bool
 	hostID                   bool
 	isDpfEnabled             bool
+	dpuPolicy                bool
+	hostNics                 bool
+	replaceHostNics          bool
+	bmcRetainCredentials     bool
 	labels                   bool
 	hostLifecycleProfile     bool
 }
@@ -1300,6 +1316,10 @@ func expectedMachineUpdateFields(req model.APIExpectedMachineUpdateRequest) expe
 		trayIdx:                  req.TrayIdx != nil,
 		hostID:                   req.HostID != nil,
 		isDpfEnabled:             req.IsDpfEnabled != nil,
+		dpuPolicy:                req.DpuPolicy != nil,
+		hostNics:                 req.HostNics != nil,
+		replaceHostNics:          req.ReplaceHostNics != nil,
+		bmcRetainCredentials:     req.BmcRetainCredentials != nil,
 		labels:                   req.Labels != nil,
 		hostLifecycleProfile:     req.HostLifecycleProfile.ToDBModelPtr() != nil,
 	}
@@ -1603,6 +1623,7 @@ func (uemh UpdateExpectedMachinesHandler) Handle(c echo.Context) error {
 	// doesn't depend on the DAO preserving input order.
 	credsByID := make(map[uuid.UUID]cdbm.ExpectedMachineCredentials, len(apiRequests))
 	bmcIPRequestsByID := make(map[uuid.UUID]*string, len(apiRequests))
+	apiRequestByID := make(map[uuid.UUID]model.APIExpectedMachineUpdateRequest, len(apiRequests))
 	updateInputs := make([]cdbm.ExpectedMachineUpdateInput, 0, len(apiRequests))
 	bmcIPClearIDs := make(map[uuid.UUID]struct{})
 	for _, machineReq := range apiRequests {
@@ -1613,6 +1634,7 @@ func (uemh UpdateExpectedMachinesHandler) Handle(c echo.Context) error {
 		}
 
 		emID, _ := uuid.Parse(*machineReq.ID)
+		apiRequestByID[emID] = machineReq
 		credsByID[emID] = cdbm.ExpectedMachineCredentials{
 			Username: machineReq.DefaultBmcUsername,
 			Password: machineReq.DefaultBmcPassword,
@@ -1639,6 +1661,9 @@ func (uemh UpdateExpectedMachinesHandler) Handle(c echo.Context) error {
 			HostID:                   machineReq.HostID,
 			Labels:                   machineReq.Labels,
 			IsDpfEnabled:             machineReq.IsDpfEnabled,
+			DpuPolicy:                machineReq.DpuPolicy,
+			BmcRetainCredentials:     machineReq.BmcRetainCredentials,
+			HostNics:                 model.ExpectedHostNicsToDBPtr(machineReq.HostNics),
 			HostLifecycleProfile:     machineReq.HostLifecycleProfile.ToDBModelPtr(),
 		})
 	}
@@ -1696,6 +1721,11 @@ func (uemh UpdateExpectedMachinesHandler) Handle(c echo.Context) error {
 			// Use the PATCH value at the workflow boundary instead of the REST
 			// row, which may contain an address this request did not touch.
 			workflowMachine.BmcIpAddress = bmcIPRequestsByID[em.ID]
+			if machineReq, ok := apiRequestByID[em.ID]; ok {
+				if model.ExpectedMachineReplaceHostNics(machineReq.HostNics, machineReq.ReplaceHostNics) {
+					workflowMachine.ReplaceHostNics = true
+				}
+			}
 			workflowMachines = append(workflowMachines, workflowMachine)
 		}
 
