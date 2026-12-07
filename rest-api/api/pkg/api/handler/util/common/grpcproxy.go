@@ -368,7 +368,7 @@ func runGRPCProxy(
 				code = http.StatusServiceUnavailable
 			}
 		}
-		return cutil.NewAPIError(code, werr.Error(), nil), coreResultObserved
+		return cutil.NewAPIError(code, werr.Error(), nil).WithCause(resultErr), coreResultObserved
 	}
 
 	if mode != proxyDefaultWorkflow && !json.Valid(out.ResponseJSON) {
