@@ -1596,6 +1596,7 @@ func TestBuildCommands_RunnablePaths(t *testing.T) {
 		{name: "machine validation start", path: []string{"machine", "validation", "start"}},
 		{name: "network segment list", path: []string{"network-segment", "list"}},
 		{name: "network segment bind", path: []string{"network-segment", "bind"}},
+		{name: "machine power state get", path: []string{"machine", "power-state", "get"}},
 		{name: "rack health report delete", path: []string{"rack", "health-report", "delete"}},
 		{name: "rack health report list", path: []string{"rack", "health-report", "list"}},
 		{name: "rack health report update", path: []string{"rack", "health-report", "update"}},
