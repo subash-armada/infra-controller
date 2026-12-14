@@ -47,7 +47,8 @@ func TestNewAPIRoutes(t *testing.T) {
 		"tenant":                    5,
 		"tenant-account":            5,
 		"site":                      6,
-		"vpc":                       10,
+		"vpc":                       11,
+		"network-segment":           1,
 		"vpcpeering":                4,
 		"vpcprefix":                 5,
 		"ip-block":                  6,
@@ -170,6 +171,10 @@ func TestNewAPIRoutes(t *testing.T) {
 			assertRouteExists(t, got, http.MethodGet, siteExplorerEndpointPath)
 			siteExplorerActionPath := "/org/:orgName/" + cfg.GetAPIName() + "/site-explorer/endpoint/action"
 			assertRouteExists(t, got, http.MethodPost, siteExplorerActionPath)
+			networkSegmentPath := "/org/:orgName/" + cfg.GetAPIName() + "/network-segment"
+			assertRouteExists(t, got, http.MethodGet, networkSegmentPath)
+			vpcNetworkSegmentPath := "/org/:orgName/" + cfg.GetAPIName() + "/vpc/:id/network-segment/:networkSegmentId"
+			assertRouteExists(t, got, http.MethodPut, vpcNetworkSegmentPath)
 			rackHealthReportPath := "/org/:orgName/" + cfg.GetAPIName() + "/rack/:id/health-report"
 			assertRouteExists(t, got, http.MethodGet, rackHealthReportPath)
 			assertRouteExists(t, got, http.MethodPut, rackHealthReportPath)
