@@ -20,7 +20,10 @@ nico-api:
   # DevSpace does not deploy rack-manager. Do not render RMS-backed services
   # into nico-api's configuration when their backend is absent.
   componentManager:
-    enabled: false
+    enabled: true
+    computeTrayBackend: core
+    nvSwitchBackend: mock
+    powerShelfBackend: mock
   rms:
     enabled: false
   siteConfig:
