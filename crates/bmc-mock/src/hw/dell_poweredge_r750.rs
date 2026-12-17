@@ -152,11 +152,14 @@ impl DellPowerEdgeR750<'_> {
                 log_services: Some(
                     redfish::log_service::LogServices::event_log(["Server reset."]).paged(50),
                 ),
-                // Today carbide need for any Dell to have storage
-                // collection. It tries to find BOSS controller
-                // there. So we provide empty collection to avoid 404
-                // failure.
-                storage: Some(vec![]),
+                // Two drives make NICo create a RAID1 boot volume.
+                storage: Some(vec![redfish::storage::Storage {
+                    id: "BOSS.SL.1-1".into(),
+                    drives: vec![
+                        "Disk.Direct.0-0:BOSS.SL.1-1".into(),
+                        "Disk.Direct.1-1:BOSS.SL.1-1".into(),
+                    ],
+                }]),
                 processors: None,
                 memory: None,
                 serial_console: None,

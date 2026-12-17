@@ -59,6 +59,15 @@ pub(crate) fn add_routes<C: Callbacks>(r: Router<BmcState<C>>) -> Router<BmcStat
     ).route(
         "/redfish/v1/Managers/iDRAC.Embedded.1/Actions/Oem/EID_674_Manager.ImportSystemConfiguration",
         post(post_import_sys_configuration::<C>)
+    ).route(
+        "/redfish/v1/Managers/iDRAC.Embedded.1/Oem/Dell/DellLCService/Actions/DellLCService.GetRemoteServicesAPIStatus",
+        post(post_lifecycle_controller_status::<C>)
+    ).route(
+        "/redfish/v1/Systems/{system_id}/Storage/{storage_id}/Actions/Oem/DellStorage.ControllerDrivesDecommission",
+        post(post_decommission_drives::<C>)
+    ).route(
+        "/redfish/v1/Systems/{system_id}/Storage/{storage_id}/Volumes",
+        post(post_create_volume::<C>)
     )
 }
 

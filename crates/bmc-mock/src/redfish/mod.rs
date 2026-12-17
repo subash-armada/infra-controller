@@ -133,7 +133,7 @@ pub(crate) mod serial_interface;
 pub(crate) mod service_root;
 pub(crate) mod session_service;
 pub(crate) mod software_inventory;
-mod storage;
+pub(crate) mod storage;
 pub(crate) mod task_service;
 pub(crate) mod telemetry_service;
 mod thermal_subsystem;

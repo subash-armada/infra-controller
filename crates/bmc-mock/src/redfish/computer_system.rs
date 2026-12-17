@@ -160,6 +160,10 @@ pub(crate) fn add_routes<C: Callbacks + 'static>(
             get(get_storage_collection::<C>),
         )
         .route(
+            &redfish::storage::system_resource(SYSTEM_ID, STORAGE_ID).odata_id,
+            get(get_storage::<C>),
+        )
+        .route(
             &redfish::processor::system_collection(SYSTEM_ID).odata_id,
             get(get_processors_collection::<C>),
         )
@@ -1458,6 +1462,29 @@ async fn get_storage_collection<C: Callbacks>(
         .unwrap_or_else(http::not_found)
 }
 
+async fn get_storage<C: Callbacks>(
+    State(state): State<BmcState<C>>,
+    Path((system_id, storage_id)): Path<(String, String)>,
+) -> Response {
+    let Some(storage) = state
+        .system_state
+        .find(&system_id)
+        .and_then(|system| system.find_storage(&storage_id))
+    else {
+        return http::not_found();
+    };
+    let drives = storage
+        .drives
+        .iter()
+        .map(|drive| redfish::storage::drive_resource(&system_id, &storage_id, drive).entity_ref())
+        .collect::<Vec<_>>();
+
+    redfish::storage::system_resource(&system_id, &storage_id)
+        .json_patch()
+        .patch(json!({"Drives": drives, "Drives@odata.count": drives.len()}))
+        .into_ok_response()
+}
+
 async fn get_processors_collection<C: Callbacks>(
     State(state): State<BmcState<C>>,
     Path(system_id): Path<String>,
@@ -1857,11 +1884,81 @@ mod tests {
             "#StorageCollection.StorageCollection"
         );
         let members = collection["Members"].as_array().unwrap();
-        assert!(
-            members.is_empty(),
-            "the fixture advertises an empty Storage collection"
-        );
-        assert_eq!(collection["Members@odata.count"], 0);
+        let boss = format!("{path}/BOSS.SL.1-1");
+        assert_eq!(members, &[json!({"@odata.id": boss})]);
+        assert_eq!(collection["Members@odata.count"], 1);
+
+        let storage = get_json(&router, &boss).await;
+        assert_eq!(storage["Drives"].as_array().unwrap().len(), 2);
+    }
+
+    /// Follows NICo's host cleanup: erase, create the volume, then change the boot order.
+    #[tokio::test]
+    async fn dell_boss_and_boot_order_jobs_follow_power_on() {
+        let (router, state) = dell_router();
+        let system = "/redfish/v1/Systems/System.Embedded.1";
+        let boss = format!("{system}/Storage/BOSS.SL.1-1");
+        let lifecycle = "/redfish/v1/Managers/iDRAC.Embedded.1/Oem/Dell/DellLCService/Actions/DellLCService.GetRemoteServicesAPIStatus";
+        let send = |method: Method, uri: String, body: serde_json::Value| {
+            let request = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header(CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap();
+            router.clone().oneshot(request)
+        };
+        let job_path = |response: &Response| {
+            let location = response.headers()["Location"].to_str().unwrap();
+            let id = location.rsplit('/').next().unwrap();
+            format!("/redfish/v1/Managers/iDRAC.Embedded.1/Oem/Dell/Jobs/{id}")
+        };
+
+        let status = send(Method::POST, lifecycle.into(), json!({}))
+            .await
+            .unwrap();
+        let body = axum::body::to_bytes(status.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["LCStatus"], "Ready");
+
+        let decommission = "Actions/Oem/DellStorage.ControllerDrivesDecommission";
+        let missing = format!("{system}/Storage/Missing/{decommission}");
+        let response = send(Method::POST, missing, json!({})).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+        let erase = send(Method::POST, format!("{boss}/{decommission}"), json!({}))
+            .await
+            .unwrap();
+        let erase_job = get_json(&router, &job_path(&erase)).await;
+        assert_eq!(erase_job["JobState"], "Completed");
+
+        let volume = send(
+            Method::POST,
+            format!("{boss}/Volumes"),
+            json!({"Name": "VD_0", "RAIDType": "RAID1"}),
+        )
+        .await
+        .unwrap();
+        let order = send(
+            Method::PATCH,
+            format!("{system}/Settings"),
+            json!({"Boot": {"BootOrder": ["Boot0001"]}}),
+        )
+        .await
+        .unwrap();
+        let body = get_json(&router, system).await;
+        assert_eq!(body["Boot"]["BootOrder"][0], "Boot0001");
+
+        let jobs = [job_path(&volume), job_path(&order)];
+        for job in &jobs {
+            assert_eq!(get_json(&router, job).await["JobState"], "Scheduled");
+        }
+        state.oem_state.on_power_on();
+        for job in &jobs {
+            assert_eq!(get_json(&router, job).await["JobState"], "Completed");
+        }
     }
 
     /// HPE OEM ordering round-trips without corrupting standard BootOption IDs.

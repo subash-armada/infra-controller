@@ -1,0 +1,57 @@
+@@ -170,7 +179,10 @@
+     let OemState::DellIdrac(state) = state.oem_state else {
+         return http::not_found();
+     };
+-    let id = state.jobs.schedule();
++    job_response(state.jobs.schedule())
++}
++
++fn job_response(id: u64) -> Response {
+     let location = HeaderValue::try_from(format!(
+         "/redfish/v1/Managers/iDRAC.Embedded.1/Jobs/JID_{id}"
+     ))
+@@ -189,3 +201,44 @@
+ async fn post_import_sys_configuration<C: Callbacks>(State(state): State<BmcState<C>>) -> Response {
+     create_job_with_location(state)
+ }
++
++async fn post_lifecycle_controller_status<C: Callbacks>(
++    State(state): State<BmcState<C>>,
++) -> Response {
++    if !matches!(state.oem_state, OemState::DellIdrac(_)) {
++        return http::not_found();
++    }
++    json!({"LCStatus": "Ready", "RTStatus": "Ready", "Status": "Ready"}).into_ok_response()
++}
++
++fn has_storage<C: Callbacks>(state: &BmcState<C>, system_id: &str, storage_id: &str) -> bool {
++    state
++        .system_state
++        .find(system_id)
++        .is_some_and(|system| system.find_storage(storage_id).is_some())
++}
++
++/// Erases the controller's drives. iDRAC does this without a host reboot.
++async fn post_decommission_drives<C: Callbacks>(
++    State(state): State<BmcState<C>>,
++    Path((system_id, storage_id)): Path<(String, String)>,
++) -> Response {
++    if !has_storage(&state, &system_id, &storage_id) {
++        return http::not_found();
++    }
++    let OemState::DellIdrac(idrac) = state.oem_state else {
++        return http::not_found();
++    };
++    job_response(idrac.jobs.complete_immediately())
++}
++
++/// Accepts a RAID volume. The job finishes on the next host power-on.
++async fn post_create_volume<C: Callbacks>(
++    State(state): State<BmcState<C>>,
++    Path((system_id, storage_id)): Path<(String, String)>,
++) -> Response {
++    if !has_storage(&state, &system_id, &storage_id) {
++        return http::not_found();
++    }
++    create_job_with_location(state)
++}

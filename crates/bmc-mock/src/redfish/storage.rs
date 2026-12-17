@@ -37,6 +37,21 @@ pub(super) fn system_resource<'a>(system_id: &str, storage_id: &'a str) -> redfi
     }
 }
 
+pub(super) fn drive_resource<'a>(
+    system_id: &str,
+    storage_id: &str,
+    drive_id: &'a str,
+) -> redfish::Resource<'a> {
+    let storage = system_resource(system_id, storage_id);
+    redfish::Resource {
+        odata_id: Cow::Owned(format!("{}/Drives/{drive_id}", storage.odata_id)),
+        odata_type: Cow::Borrowed("#Drive.v1_17_0.Drive"),
+        name: Cow::Borrowed("Drive"),
+        id: Cow::Borrowed(drive_id),
+    }
+}
+
 pub(crate) struct Storage {
     pub(crate) id: Cow<'static, str>,
+    pub(crate) drives: Vec<Cow<'static, str>>,
 }
